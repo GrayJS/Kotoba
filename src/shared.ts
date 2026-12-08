@@ -11,7 +11,7 @@ export interface ServiceUpdate extends ServiceSettings { apiKey?: string; clearK
 export interface AudioApp { pid: number; name: string; title: string; active: boolean }
 export interface Settings {
   device: Device; fontSize: number; opacity: number; width: number; bilingual: boolean;
-  overlayVisible: boolean; editMode: boolean; liveSubtitles: boolean; theme: 'system' | 'light' | 'dark'; bounds?: { x: number; y: number };
+  overlayVisible: boolean; editMode: boolean; liveSubtitles: boolean; autoRecord: boolean; theme: 'system' | 'light' | 'dark'; bounds?: { x: number; y: number };
 }
 export interface Subtitle {
   session: string; id: number; japanese: string; chinese: string;
@@ -30,11 +30,19 @@ export interface LocalSetupState {
   busy: boolean; eligible: boolean; hasRuntime: boolean; hasModel: boolean;
   stage: string; label: string; percent?: number; completedBytes?: number; totalBytes?: number; error?: string;
 }
+export interface RecordingEntry {
+  id: number; time: string; endedAt: number; sourceLanguage: string; targetLanguage: string; source: string; target: string;
+}
+export interface RecordingSessionRecord {
+  id: string; folderName: string; dirPath: string; appName: string; startedAt: string;
+  sourceLang: string; targetLang: string; audioPath: string; markdownPath: string; hasAudio: boolean;
+  entries: RecordingEntry[];
+}
 export interface AppState {
   settings: Settings; running: boolean; session: string | null; selectedApp: AudioApp | null;
   status: string; level: number; subtitle: Subtitle | null; history: Subtitle[]; setup: SetupProgress;
   ready: boolean; gpuChecked: boolean; deviceChecked: Device | null; warning: string | null;
-  configPath: string; modelPath: string; ollamaUrl: string; ollamaModel: string;
+  configPath: string; modelPath: string; recordingsDir: string; currentRecordingPath?: string | null; ollamaUrl: string; ollamaModel: string;
   download: SetupProgress & { prepared: boolean };
   update: UpdateState;
   localSetup: LocalSetupState;
@@ -51,7 +59,7 @@ export interface Bridge {
   dragOverlay(phase: 'start' | 'move' | 'end'): Promise<void>;
   checkUpdates(): Promise<void>; openUpdate(target: 'release' | 'download'): Promise<void>;
   detectLocalSetup(): Promise<void>; prepareLocalSetup(): Promise<void>; cancelLocalSetup(): Promise<void>;
+  listRecordings(): Promise<RecordingSessionRecord[]>; openRecordingPath(path?: string): Promise<void>;
   onState(callback: (state: AppState) => void): () => void;
 }
-export const DEFAULT_SETTINGS: Settings = { device: 'cuda', fontSize: 28, opacity: 0.68, width: 1000, bilingual: true, overlayVisible: true, editMode: false, liveSubtitles: true, theme: 'system' };
-declare global { interface Window { kotoba: Bridge } }
+export const DEFAULT_SETTINGS: Settings = { device: 'cuda', fontSize: 28, opacity: 0.68, width: 1000, bilingual: true, overlayVisible: true, editMode: false, liveSubtitles: true, autoRecord: true, theme: 'system' };

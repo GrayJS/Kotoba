@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+import wave
 from pathlib import Path
 
 # Keep DLL directory handles alive for the lifetime of the process.
@@ -87,12 +88,25 @@ class SpeechLanguages:
 
 
 class CaptureSession:
-    def __init__(self, worker, session_id, pid, capture, streaming=True, language='ja'):
+    def __init__(self, worker, session_id, pid, capture, streaming=True, language='ja', record_audio_path=None):
         self.worker, self.session_id = worker, session_id
         self.stopped = threading.Event()
         self.queue = PendingUtterances(capacity=3)
         self.streaming = streaming
         self.languages = SpeechLanguages(language)
+        self.record_audio_path = record_audio_path
+        self.wav_file = None
+        if record_audio_path:
+            try:
+                Path(record_audio_path).parent.mkdir(parents=True, exist_ok=True)
+                wf = wave.open(str(record_audio_path), 'wb')
+                wf.setnchannels(2)
+                wf.setsampwidth(2)
+                wf.setframerate(48000)
+                self.wav_file = wf
+            except Exception as error:
+                self.wav_file = None
+                emit('status', session=self.session_id, message=f'录音文件创建失败，仅继续字幕识别：{error}')
         self.process = subprocess.Popen(
             [capture, '--pid', str(pid), '--parent', str(os.getpid())],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -128,6 +142,11 @@ class CaptureSession:
                     break
                 if len(raw) % 4:
                     raise RuntimeError('Truncated PCM audio frame')
+                if self.wav_file is not None:
+                    try:
+                        self.wav_file.writeframesraw(raw)
+                    except Exception:
+                        pass
                 stereo = np.frombuffer(raw, dtype='<i2').reshape(-1, 2).astype(np.float32) / 32768.0
                 mono = stereo.mean(axis=1)
                 pending = np.concatenate((pending, resampler.resample_chunk(mono)))
@@ -150,6 +169,12 @@ class CaptureSession:
         except Exception as error:
             self.event('capture_error', message=str(error))
         finally:
+            if self.wav_file is not None:
+                try:
+                    self.wav_file.close()
+                except Exception:
+                    pass
+                self.wav_file = None
             if not self.stopped.is_set():
                 self.stop()
 
@@ -294,13 +319,13 @@ class Worker:
                 self.preparing = False
         threading.Thread(target=run, daemon=True).start()
 
-    def start(self, session, pid, device, streaming=True, language='ja'):
+    def start(self, session, pid, device, streaming=True, language='ja', record_audio_path=None):
         if language not in ('auto', 'ja', 'en', 'zh', 'ko', 'es', 'fr', 'de', 'ru', 'pt', 'it', 'ar', 'hi'):
             raise ValueError('Unsupported source language')
         if self.preparing or self.downloading or self.model is None or self.device != device:
             raise RuntimeError('当前计算设备尚未通过自检')
         self.stop()
-        self.session = CaptureSession(self, session, pid, self.capture, streaming, language)
+        self.session = CaptureSession(self, session, pid, self.capture, streaming, language, record_audio_path=record_audio_path)
 
     def stop(self):
         if self.session:
@@ -323,7 +348,7 @@ class Worker:
                             raise ValueError('Unknown compute device')
                         self.prepare(device)
                     elif action == 'start':
-                        self.start(command['session'], int(command['pid']), command['device'], bool(command.get('streaming', True)), command.get('language', 'ja'))
+                        self.start(command['session'], int(command['pid']), command['device'], bool(command.get('streaming', True)), command.get('language', 'ja'), command.get('recordAudioPath'))
                     elif action == 'stop':
                         self.stop()
                     elif action == 'quit':

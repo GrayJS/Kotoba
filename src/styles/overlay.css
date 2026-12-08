@@ -1,0 +1,106 @@
+/* Desktop Transparent Overlay Window */
+.overlay-document,
+.overlay-document body,
+.overlay-document #root {
+  background: transparent;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.desktop-overlay {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.desktop-overlay.editing {
+  border: 1px dashed rgba(96, 165, 250, 0.78);
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.36);
+}
+
+.overlay-subtitle,
+.overlay-drag {
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+
+.overlay-drag {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px 6px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(96, 165, 250, 0.42);
+  color: #dbeafe;
+  font-size: 12px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.overlay-drag button {
+  background: #3b82f6;
+  color: #ffffff;
+  font-weight: 650;
+  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.overlay-drag button:hover {
+  background: #2563eb;
+}
+
+/* Subtitle colors stay independent of the application theme for maximum readability */
+.overlay-subtitle {
+  border-radius: 12px;
+  padding: 12px 26px;
+  max-width: 100%;
+  max-height: 100%;
+  text-align: center;
+  overflow: hidden;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(6px);
+}
+
+.overlay-live-label {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #93c5fd;
+  opacity: 0.9;
+  margin-bottom: 4px;
+  letter-spacing: 0.4px;
+}
+
+.overlay-subtitle p {
+  margin: 0;
+  color: #f8fafc;
+  line-height: 1.5;
+  font-weight: 600;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), 0 1px 2px rgba(0, 0, 0, 0.85);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.overlay-subtitle p.source-text {
+  font-weight: 400;
+  color: #dbe3ee;
+  line-height: 1.6;
+  margin-bottom: 3px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}

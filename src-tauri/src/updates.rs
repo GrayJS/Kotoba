@@ -7,6 +7,7 @@ use url::Url;
 
 const PROJECT: &str = "https://github.com/GrayJS/LiveSub/releases/";
 const API: &str = "https://api.github.com/repos/GrayJS/LiveSub/releases";
+const ATOM_FEED: &str = "https://github.com/GrayJS/LiveSub/releases.atom";
 
 #[derive(Debug, Clone)]
 struct ParsedVersion {
@@ -106,6 +107,74 @@ pub fn trusted_project_url(value: &str) -> bool {
             || url.path().starts_with("/GrayJS/LiveSub/releases/download/"))
 }
 
+fn newest_from_atom_feed(xml: &str) -> Option<(String, bool, String)> {
+    let prefix = "https://github.com/GrayJS/LiveSub/releases/tag/";
+    let mut newest: Option<(String, bool, String)> = None;
+    let mut rest = xml;
+    while let Some(pos) = rest.find(prefix) {
+        let after = &rest[pos + prefix.len()..];
+        let end = after
+            .find(|c: char| matches!(c, '"' | '\'' | '<' | ' ' | '\n' | '\r'))
+            .unwrap_or(after.len());
+        let tag = &after[..end];
+        rest = &after[end..];
+        let Some(ver) = parse_version(tag) else {
+            continue;
+        };
+        let release_url = format!("{prefix}{tag}");
+        if !trusted_project_url(&release_url) {
+            continue;
+        }
+        let prerelease = !ver.pre.is_empty();
+        let replace = match &newest {
+            None => true,
+            Some((cur_ver, _, _)) => {
+                compare_versions(&ver.text, cur_ver).unwrap_or(Ordering::Equal) == Ordering::Greater
+            }
+        };
+        if replace {
+            newest = Some((ver.text, prerelease, release_url));
+        }
+    }
+    newest
+}
+
+async fn check_atom_fallback(client: &reqwest::Client, current_version: &str) -> Option<UpdateState> {
+    let res = client
+        .get(ATOM_FEED)
+        .header("Accept", "application/atom+xml, application/xml")
+        .header("User-Agent", format!("LiveSub/{current_version}"))
+        .send()
+        .await
+        .ok()?;
+    if !res.status().is_success() {
+        return None;
+    }
+    let xml = res.text().await.ok()?;
+    let (ver, prerelease, release_url) = newest_from_atom_feed(&xml)?;
+    if compare_versions(&ver, current_version).unwrap_or(Ordering::Equal) == Ordering::Greater {
+        Some(UpdateState {
+            current_version: current_version.to_string(),
+            status: "available".into(),
+            message: format!("发现新版本 v{ver}{}", if prerelease { "（测试版）" } else { "" }),
+            version: Some(ver),
+            prerelease: Some(prerelease),
+            release_url: Some(release_url),
+            download_url: None,
+        })
+    } else {
+        Some(UpdateState {
+            current_version: current_version.to_string(),
+            status: "latest".into(),
+            message: format!("当前 v{current_version} 已是最新版本"),
+            version: None,
+            prerelease: None,
+            release_url: None,
+            download_url: None,
+        })
+    }
+}
+
 pub async fn check_github_updates(current_version: &str) -> UpdateState {
     let client = match reqwest::Client::builder()
         .redirect(Policy::none())
@@ -152,6 +221,11 @@ pub async fn check_github_updates(current_version: &str) -> UpdateState {
 
         if !res.status().is_success() {
             let code = res.status().as_u16();
+            if code == 403 || code == 429 {
+                if let Some(fallback) = check_atom_fallback(&client, current_version).await {
+                    return fallback;
+                }
+            }
             let message = if code == 403 || code == 429 {
                 "GitHub 请求受限，请稍后重试".to_string()
             } else {
@@ -286,5 +360,17 @@ mod tests {
         assert_eq!(compare_versions("0.3.0-beta.10", "0.3.0-beta.2").unwrap(), Ordering::Greater);
         assert_eq!(compare_versions("0.3.0", "0.3.0-beta.99").unwrap(), Ordering::Greater);
         assert_eq!(compare_versions("v0.3.0+build.1", "0.3.0").unwrap(), Ordering::Equal);
+    }
+
+    #[test]
+    fn parses_atom_feed_tags_for_rate_limit_fallback() {
+        let xml = r#"<feed>
+            <entry><link rel="alternate" href="https://github.com/GrayJS/LiveSub/releases/tag/v0.4.0"/></entry>
+            <entry><link rel="alternate" href="https://github.com/GrayJS/LiveSub/releases/tag/v0.5.0"/></entry>
+        </feed>"#;
+        let (ver, pre, url) = newest_from_atom_feed(xml).unwrap();
+        assert_eq!(ver, "0.5.0");
+        assert!(!pre);
+        assert_eq!(url, "https://github.com/GrayJS/LiveSub/releases/tag/v0.5.0");
     }
 }

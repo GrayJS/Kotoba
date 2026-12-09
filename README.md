@@ -41,7 +41,7 @@
 
 ## 快速上手
 
-1. 从 [GitHub Releases](https://github.com/GrayJS/Kotoba/releases) 下载 Windows x64 安装包（或自行编译）。
+1. 从 [GitHub Releases](https://github.com/GrayJS/LiveSub/releases) 下载 Windows x64 安装包（或自行编译）。
 2. 首次启动后进入「**模型与服务**」：
    - **01 语音识别**：点击「一键下载识别模型」准备 Whisper `large-v3-turbo`（约 1.6 GB），选择 `GPU 加速` 或 `CPU`。
    - **02 翻译引擎**：默认本机模式下点击「一键安装 Ollama + Index 并自动配置」，或切换「在线 / 兼容 API」填写地址、模型与密钥。

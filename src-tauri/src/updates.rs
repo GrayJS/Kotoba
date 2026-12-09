@@ -5,8 +5,8 @@ use std::cmp::Ordering;
 use std::time::Duration;
 use url::Url;
 
-const PROJECT: &str = "https://github.com/GrayJS/Kotoba/releases/";
-const API: &str = "https://api.github.com/repos/GrayJS/Kotoba/releases";
+const PROJECT: &str = "https://github.com/GrayJS/LiveSub/releases/";
+const API: &str = "https://api.github.com/repos/GrayJS/LiveSub/releases";
 
 #[derive(Debug, Clone)]
 struct ParsedVersion {
@@ -102,8 +102,8 @@ pub fn trusted_project_url(value: &str) -> bool {
         && url.password().is_none()
         && url.query().is_none()
         && url.fragment().is_none()
-        && (url.path().starts_with("/GrayJS/Kotoba/releases/tag/")
-            || url.path().starts_with("/GrayJS/Kotoba/releases/download/"))
+        && (url.path().starts_with("/GrayJS/LiveSub/releases/tag/")
+            || url.path().starts_with("/GrayJS/LiveSub/releases/download/"))
 }
 
 pub async fn check_github_updates(current_version: &str) -> UpdateState {

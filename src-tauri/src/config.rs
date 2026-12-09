@@ -1,5 +1,6 @@
 use crate::types::{
-    source_language_label, target_language_label, CompatibleConfig, Languages, OllamaConfig,
+    source_language_label, target_language_label, CompatibleConfig, GlossaryTerm, Languages,
+    OllamaConfig,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -33,6 +34,8 @@ pub struct Config {
     pub asr: AsrConfig,
     pub languages: Languages,
     pub translation: TranslationConfig,
+    #[serde(default)]
+    pub glossary: Vec<GlossaryTerm>,
 }
 
 impl Default for Config {
@@ -58,8 +61,33 @@ impl Default for Config {
                     timeout_ms: 15000,
                 },
             },
+            glossary: Vec::new(),
         }
     }
+}
+
+pub fn sanitize_glossary(terms: Vec<GlossaryTerm>) -> Result<Vec<GlossaryTerm>, String> {
+    if terms.len() > 200 {
+        return Err("术语表最多支持 200 条词条".to_string());
+    }
+    let mut out = Vec::new();
+    for t in terms {
+        let src = t.source.trim().to_string();
+        let tgt = t.target.trim().to_string();
+        if src.is_empty() || tgt.is_empty() {
+            continue;
+        }
+        if src.len() > 100 || tgt.len() > 100 {
+            return Err("单条术语长度不能超过 100 字符".to_string());
+        }
+        if !out.iter().any(|existing: &GlossaryTerm| existing.source == src) {
+            out.push(GlossaryTerm {
+                source: src,
+                target: tgt,
+            });
+        }
+    }
+    Ok(out)
 }
 
 pub fn parse_languages(value: &Value) -> Result<Languages, String> {
@@ -250,6 +278,15 @@ pub fn parse_config(value: &Value) -> Result<Config, String> {
         )?,
     };
 
+    let glossary = match value.get("glossary") {
+        Some(v) => {
+            let parsed: Vec<GlossaryTerm> = serde_json::from_value(v.clone())
+                .map_err(|_| "术语表格式无效".to_string())?;
+            sanitize_glossary(parsed)?
+        }
+        None => Vec::new(),
+    };
+
     Ok(Config {
         ollama: OllamaConfig {
             base_url: ollama_url_str.trim_end_matches('/').to_string(),
@@ -267,6 +304,7 @@ pub fn parse_config(value: &Value) -> Result<Config, String> {
             provider: provider.to_string(),
             compatible,
         },
+        glossary,
     })
 }
 

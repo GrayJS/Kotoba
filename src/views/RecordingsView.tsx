@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../bridge';
 import type { AppState, RecordingSessionRecord } from '../shared';
 import { Icon } from '../components/Icons';
@@ -15,6 +15,10 @@ export function RecordingsView({
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [notice, setNotice] = useState('');
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -50,6 +54,34 @@ export function RecordingsView({
     return filteredRecords.find(r => r.id === selectedId) || filteredRecords[0] || null;
   }, [filteredRecords, selectedId]);
 
+  // Load WAV into in-app Blob URL whenever active session changes
+  useEffect(() => {
+    let alive = true;
+    let createdUrl: string | null = null;
+    setAudioUrl(null);
+    setNotice('');
+    if (!active || !active.hasAudio) return;
+
+    setAudioLoading(true);
+    void api
+      .readRecordingAudio(active.id)
+      .then(buf => {
+        if (!alive) return;
+        const blob = new Blob([buf], { type: 'audio/wav' });
+        createdUrl = URL.createObjectURL(blob);
+        setAudioUrl(createdUrl);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setAudioLoading(false);
+      });
+
+    return () => {
+      alive = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [active?.id, active?.hasAudio]);
+
   const visibleEntries = useMemo(() => {
     if (!active) return [];
     if (!trimmed) return active.entries;
@@ -61,6 +93,13 @@ export function RecordingsView({
     return matches.length ? matches : active.entries;
   }, [active, trimmed]);
 
+  const seekTo = (offsetMs: number) => {
+    const el = audioRef.current;
+    if (!el || !audioUrl) return;
+    el.currentTime = Math.max(0, offsetMs / 1000);
+    void el.play().catch(() => {});
+  };
+
   const copyLine = (key: string, text: string) => {
     void navigator.clipboard
       ?.writeText(text)
@@ -71,12 +110,29 @@ export function RecordingsView({
       .catch(() => {});
   };
 
+  const handleExportSrt = async () => {
+    if (!active) return;
+    await run(async () => {
+      const path = await api.exportRecordingSrt(active.id);
+      setNotice(`已导出双语字幕：${path}`);
+    });
+  };
+
+  const handleDelete = async () => {
+    if (!active) return;
+    await run(async () => {
+      await api.deleteRecording(active.id);
+      setNotice('已删除该条历史记录');
+      await load();
+    });
+  };
+
   return (
     <div className="view-container">
       <div className="view-header">
         <div>
           <h1 className="view-title">历史记录</h1>
-          <p className="view-subtitle">查找历次自动保存的录音文件与原文/译文对照文本</p>
+          <p className="view-subtitle">检索历次自动保存的录音与原文/译文对照，点击句子可跳转回听</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
@@ -164,7 +220,7 @@ export function RecordingsView({
           </div>
         </section>
 
-        {/* Right: Bilingual transcript & audio actions */}
+        {/* Right: Bilingual transcript & in-app audio player */}
         <section className="k-card recordings-detail-card">
           {active ? (
             <>
@@ -176,16 +232,13 @@ export function RecordingsView({
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {active.hasAudio && (
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => void run(() => api.openRecordingPath(active.audioPath))}
-                    >
-                      <Icon name="play" size={13} />
-                      打开录音
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void handleExportSrt()}
+                  >
+                    导出 SRT
+                  </button>
                   <button
                     type="button"
                     className="btn-secondary"
@@ -199,10 +252,45 @@ export function RecordingsView({
                     onClick={() => void run(() => api.openRecordingPath(active.dirPath))}
                   >
                     <Icon name="folder" size={14} />
-                    所在目录
+                    目录
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost danger-text"
+                    onClick={() => void handleDelete()}
+                  >
+                    删除
                   </button>
                 </div>
               </div>
+
+              {active.hasAudio && (
+                <div className="audio-player-bar">
+                  {audioLoading ? (
+                    <span className="k-card-sub">正在加载录音…</span>
+                  ) : audioUrl ? (
+                    <>
+                      <audio ref={audioRef} controls src={audioUrl} className="inline-audio" />
+                      <span className="k-card-sub" style={{ marginTop: 0 }}>
+                        点击下方任意句子可跳至对应时间点回听
+                      </span>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void run(() => api.openRecordingPath(active.audioPath))}
+                    >
+                      <Icon name="play" size={13} />
+                      使用系统播放器打开录音
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {notice && (
+                <div className="inline-notice">{notice}</div>
+              )}
 
               <div className="recordings-entries k-scroll">
                 {!visibleEntries.length ? (
@@ -215,8 +303,18 @@ export function RecordingsView({
                     const copyContent = `${item.source}\n${item.target}`;
                     return (
                       <div key={rowKey} className="history-row">
-                        <span className="history-time mono">{item.time}</span>
-                        <div className="history-texts">
+                        <button
+                          type="button"
+                          className="history-time-btn mono"
+                          title={audioUrl ? '点击跳转至该句录音' : item.time}
+                          onClick={() => seekTo(item.offsetMs || 0)}
+                        >
+                          {item.time}
+                        </button>
+                        <div
+                          className={'history-texts' + (audioUrl ? ' clickable-entry' : '')}
+                          onClick={() => audioUrl && seekTo(item.offsetMs || 0)}
+                        >
                           <p className="history-src" lang={item.sourceLanguage}>
                             {item.source}
                           </p>
@@ -242,7 +340,7 @@ export function RecordingsView({
           ) : (
             <div className="empty-history" style={{ minHeight: 320 }}>
               <Icon name="archive" size={26} />
-              <span>选择左侧会话即可查看录音与原文/译文对照</span>
+              <span>选择左侧会话即可回听录音与查看原文/译文对照</span>
             </div>
           )}
         </section>

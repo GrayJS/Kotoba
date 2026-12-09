@@ -123,6 +123,25 @@ fn default_true() -> bool {
     true
 }
 
+fn default_source_color() -> String {
+    "#dbe3ee".to_string()
+}
+
+fn default_target_color() -> String {
+    "#f8fafc".to_string()
+}
+
+fn default_max_lines() -> u32 {
+    2
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GlossaryTerm {
+    pub source: String,
+    pub target: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -136,6 +155,14 @@ pub struct Settings {
     pub live_subtitles: bool,
     #[serde(default = "default_true")]
     pub auto_record: bool,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default = "default_source_color")]
+    pub source_color: String,
+    #[serde(default = "default_target_color")]
+    pub target_color: String,
+    #[serde(default = "default_max_lines")]
+    pub max_lines: u32,
     pub theme: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bounds: Option<Bounds>,
@@ -153,6 +180,10 @@ impl Default for Settings {
             edit_mode: false,
             live_subtitles: true,
             auto_record: true,
+            locked: false,
+            source_color: default_source_color(),
+            target_color: default_target_color(),
+            max_lines: default_max_lines(),
             theme: "system".to_string(),
             bounds: None,
         }
@@ -171,6 +202,10 @@ pub struct SettingsPatch {
     pub edit_mode: Option<bool>,
     pub live_subtitles: Option<bool>,
     pub auto_record: Option<bool>,
+    pub locked: Option<bool>,
+    pub source_color: Option<String>,
+    pub target_color: Option<String>,
+    pub max_lines: Option<f64>,
     pub theme: Option<String>,
 }
 
@@ -323,6 +358,8 @@ pub struct RecordingEntry {
     pub id: u64,
     pub time: String,
     pub ended_at: i64,
+    #[serde(default)]
+    pub offset_ms: u64,
     pub source_language: String,
     pub target_language: String,
     pub source: String,
@@ -337,6 +374,8 @@ pub struct RecordingSessionRecord {
     pub dir_path: String,
     pub app_name: String,
     pub started_at: String,
+    #[serde(default)]
+    pub started_at_ms: i64,
     pub source_lang: String,
     pub target_lang: String,
     pub audio_path: String,
@@ -373,6 +412,7 @@ pub struct AppState {
     pub local_setup: LocalSetupState,
     pub languages: Languages,
     pub service: ServiceState,
+    pub glossary: Vec<GlossaryTerm>,
     pub resolved_theme: String,
     pub metrics: Metrics,
 }

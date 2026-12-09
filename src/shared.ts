@@ -9,9 +9,12 @@ export interface ServiceSettings {
 }
 export interface ServiceUpdate extends ServiceSettings { apiKey?: string; clearKey?: boolean }
 export interface AudioApp { pid: number; name: string; title: string; active: boolean }
+export interface GlossaryTerm { source: string; target: string }
 export interface Settings {
   device: Device; fontSize: number; opacity: number; width: number; bilingual: boolean;
-  overlayVisible: boolean; editMode: boolean; liveSubtitles: boolean; autoRecord: boolean; theme: 'system' | 'light' | 'dark'; bounds?: { x: number; y: number };
+  overlayVisible: boolean; editMode: boolean; liveSubtitles: boolean; autoRecord: boolean;
+  locked: boolean; sourceColor: string; targetColor: string; maxLines: number;
+  theme: 'system' | 'light' | 'dark'; bounds?: { x: number; y: number };
 }
 export interface Subtitle {
   session: string; id: number; japanese: string; chinese: string;
@@ -31,10 +34,10 @@ export interface LocalSetupState {
   stage: string; label: string; percent?: number; completedBytes?: number; totalBytes?: number; error?: string;
 }
 export interface RecordingEntry {
-  id: number; time: string; endedAt: number; sourceLanguage: string; targetLanguage: string; source: string; target: string;
+  id: number; time: string; endedAt: number; offsetMs: number; sourceLanguage: string; targetLanguage: string; source: string; target: string;
 }
 export interface RecordingSessionRecord {
-  id: string; folderName: string; dirPath: string; appName: string; startedAt: string;
+  id: string; folderName: string; dirPath: string; appName: string; startedAt: string; startedAtMs: number;
   sourceLang: string; targetLang: string; audioPath: string; markdownPath: string; hasAudio: boolean;
   entries: RecordingEntry[];
 }
@@ -46,7 +49,7 @@ export interface AppState {
   download: SetupProgress & { prepared: boolean };
   update: UpdateState;
   localSetup: LocalSetupState;
-  languages: Languages; service: ServiceSettings & { hasKey: boolean; local: boolean }; resolvedTheme: 'light' | 'dark';
+  languages: Languages; service: ServiceSettings & { hasKey: boolean; local: boolean }; glossary: GlossaryTerm[]; resolvedTheme: 'light' | 'dark';
   metrics: { count: number; p50: number; p95: number; dropped: number; firstTextMs?: number; firstChineseMs?: number; recognitionMs?: number; translationMs?: number; queueMs?: number };
 }
 export interface Bridge {
@@ -60,6 +63,8 @@ export interface Bridge {
   checkUpdates(): Promise<void>; openUpdate(target: 'release' | 'download'): Promise<void>;
   detectLocalSetup(): Promise<void>; prepareLocalSetup(): Promise<void>; cancelLocalSetup(): Promise<void>;
   listRecordings(): Promise<RecordingSessionRecord[]>; openRecordingPath(path?: string): Promise<void>;
+  deleteRecording(id: string): Promise<void>; exportRecordingSrt(id: string): Promise<string>;
+  readRecordingAudio(id: string): Promise<ArrayBuffer>; saveGlossary(glossary: GlossaryTerm[]): Promise<void>;
   onState(callback: (state: AppState) => void): () => void;
 }
-export const DEFAULT_SETTINGS: Settings = { device: 'cuda', fontSize: 28, opacity: 0.68, width: 1000, bilingual: true, overlayVisible: true, editMode: false, liveSubtitles: true, autoRecord: true, theme: 'system' };
+export const DEFAULT_SETTINGS: Settings = { device: 'cuda', fontSize: 28, opacity: 0.68, width: 1000, bilingual: true, overlayVisible: true, editMode: false, liveSubtitles: true, autoRecord: true, locked: false, sourceColor: '#dbe3ee', targetColor: '#f8fafc', maxLines: 2, theme: 'system' };

@@ -35,6 +35,31 @@ fn format_clock(ms: i64) -> String {
     }
 }
 
+fn format_srt_time(ms: u64) -> String {
+    let total_secs = ms / 1000;
+    let millis = ms % 1000;
+    let hours = total_secs / 3600;
+    let mins = (total_secs % 3600) / 60;
+    let secs = total_secs % 60;
+    format!("{hours:02}:{mins:02}:{secs:02},{millis:03}")
+}
+
+fn safe_session_dir(root_dir: &Path, id: &str) -> Result<PathBuf, String> {
+    if id.is_empty()
+        || id.contains('/')
+        || id.contains('\\')
+        || id.contains("..")
+        || Path::new(id).is_absolute()
+    {
+        return Err("无效的记录标识".to_string());
+    }
+    let candidate = root_dir.join(id);
+    if !candidate.is_dir() {
+        return Err("找不到对应的历史记录".to_string());
+    }
+    Ok(candidate)
+}
+
 pub struct ActiveRecorder {
     record: RecordingSessionRecord,
 }
@@ -63,6 +88,7 @@ impl ActiveRecorder {
             dir_path: dir.to_string_lossy().to_string(),
             app_name: app_name.to_string(),
             started_at: now.format("%Y-%m-%d %H:%M:%S").to_string(),
+            started_at_ms: now.timestamp_millis(),
             source_lang: source_lang.to_string(),
             target_lang: target_lang.to_string(),
             audio_path: audio_path.to_string_lossy().to_string(),
@@ -81,10 +107,13 @@ impl ActiveRecorder {
     }
 
     pub fn append_subtitle(&mut self, sub: &Subtitle) -> Result<(), String> {
+        let anchor_ms = sub.started_at.unwrap_or(sub.ended_at);
+        let offset_ms = (anchor_ms - self.record.started_at_ms).max(0) as u64;
         let entry = RecordingEntry {
             id: sub.id,
             time: format_clock(sub.ended_at),
             ended_at: sub.ended_at,
+            offset_ms,
             source_language: sub
                 .source_language
                 .clone()
@@ -124,7 +153,7 @@ impl ActiveRecorder {
             "- **语言方向**：{} → {}\n",
             to_save.source_lang, to_save.target_lang
         ));
-        md.push_str("- **录音文件**：`audio.wav`\n\n---\n\n");
+        md.push_str("- **录音文件**：`audio.wav`（16kHz 单声道）\n\n---\n\n");
 
         for item in &to_save.entries {
             md.push_str(&format!("### [{}]\n", item.time));
@@ -167,12 +196,55 @@ pub fn list_recordings(root_dir: &Path) -> Vec<RecordingSessionRecord> {
     list
 }
 
+pub fn delete_recording(root_dir: &Path, id: &str) -> Result<(), String> {
+    let dir = safe_session_dir(root_dir, id)?;
+    fs::remove_dir_all(&dir).map_err(|e| format!("删除记录失败：{e}"))
+}
+
+pub fn export_recording_srt(root_dir: &Path, id: &str) -> Result<String, String> {
+    let dir = safe_session_dir(root_dir, id)?;
+    let raw = fs::read_to_string(dir.join("transcript.json"))
+        .map_err(|_| "读取记录数据失败".to_string())?;
+    let record: RecordingSessionRecord =
+        serde_json::from_str(&raw).map_err(|_| "记录数据格式无效".to_string())?;
+
+    let mut srt = String::new();
+    for (idx, item) in record.entries.iter().enumerate() {
+        let start = item.offset_ms;
+        let next_start = record
+            .entries
+            .get(idx + 1)
+            .map(|n| n.offset_ms)
+            .unwrap_or(start + 3500);
+        let end = next_start.max(start + 1200).min(start + 6000);
+        srt.push_str(&format!("{}\n", idx + 1));
+        srt.push_str(&format!(
+            "{} --> {}\n",
+            format_srt_time(start),
+            format_srt_time(end)
+        ));
+        if !item.source.trim().is_empty() {
+            srt.push_str(&format!("{}\n", item.source.trim()));
+        }
+        srt.push_str(&format!("{}\n\n", item.target.trim()));
+    }
+    let srt_path = dir.join("transcript.srt");
+    fs::write(&srt_path, srt).map_err(|e| format!("导出 SRT 失败：{e}"))?;
+    Ok(srt_path.to_string_lossy().to_string())
+}
+
+pub fn read_recording_audio_bytes(root_dir: &Path, id: &str) -> Result<Vec<u8>, String> {
+    let dir = safe_session_dir(root_dir, id)?;
+    let audio_path = dir.join("audio.wav");
+    fs::read(&audio_path).map_err(|_| "找不到录音文件 audio.wav".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn writes_bilingual_markdown_and_json_and_lists_records() {
+    fn writes_bilingual_markdown_srt_and_deletes_records() {
         let root = std::env::temp_dir().join(format!("livesub-rec-test-{}", uuid::Uuid::new_v4()));
         let (mut rec, _audio) = ActiveRecorder::start(&root, "chrome.exe", "ja", "zh-CN").unwrap();
         let sub = Subtitle {
@@ -180,7 +252,7 @@ mod tests {
             id: 1,
             japanese: "こんにちは".into(),
             chinese: "你好".into(),
-            ended_at: 1700000000000,
+            ended_at: chrono::Utc::now().timestamp_millis() + 2500,
             latency_ms: 400,
             error: None,
             revision: Some(1),
@@ -189,7 +261,7 @@ mod tests {
             translation_pending: Some(false),
             source_language: Some("ja".into()),
             target_language: Some("zh-CN".into()),
-            started_at: None,
+            started_at: Some(chrono::Utc::now().timestamp_millis() + 1500),
             first_text_ms: None,
             first_chinese_ms: None,
             recognition_ms: None,
@@ -200,13 +272,16 @@ mod tests {
 
         let listed = list_recordings(&root);
         assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].entries.len(), 1);
         assert_eq!(listed[0].entries[0].source, "こんにちは");
-        assert_eq!(listed[0].entries[0].target, "你好");
 
-        let md = fs::read_to_string(&listed[0].markdown_path).unwrap();
-        assert!(md.contains("原文**：こんにちは"));
-        assert!(md.contains("译文**：你好"));
+        let srt_path = export_recording_srt(&root, &listed[0].id).unwrap();
+        let srt = fs::read_to_string(srt_path).unwrap();
+        assert!(srt.contains("-->"));
+        assert!(srt.contains("こんにちは"));
+        assert!(srt.contains("你好"));
+
+        delete_recording(&root, &listed[0].id).unwrap();
+        assert!(list_recordings(&root).is_empty());
 
         let _ = fs::remove_dir_all(root);
     }

@@ -1468,6 +1468,131 @@
   max-height: 540px;
 }
 
+.audio-player-bar {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--k-border);
+  background: var(--k-elevated);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.inline-audio {
+  height: 34px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.inline-notice {
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--k-accent);
+  background: var(--k-accent-soft);
+  border-bottom: 1px solid var(--k-border);
+  overflow-wrap: anywhere;
+}
+
+.history-time-btn {
+  font-size: 11.5px;
+  color: var(--k-accent);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--k-accent-soft);
+  flex-shrink: 0;
+}
+
+.history-time-btn:hover {
+  background: var(--k-active-bg);
+}
+
+.clickable-entry {
+  cursor: pointer;
+}
+
+.clickable-entry:hover .history-tgt {
+  color: var(--k-accent);
+}
+
+.danger-text {
+  color: var(--k-warn);
+}
+
+/* Appearance color pickers */
+.color-pickers-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-top: 6px;
+}
+
+.color-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--k-text-secondary);
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: var(--k-elevated);
+  border: 1px solid var(--k-border);
+  cursor: pointer;
+}
+
+.color-chip input[type="color"] {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* Glossary */
+.glossary-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.glossary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.glossary-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px 5px 11px;
+  border-radius: 999px;
+  background: var(--k-elevated);
+  border: 1px solid var(--k-border-strong);
+  font-size: 12px;
+}
+
+.glossary-chip b {
+  font-weight: 600;
+  color: var(--k-accent);
+}
+
+.glossary-chip button {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--k-text-muted);
+}
+
+.glossary-chip button:hover {
+  background: var(--k-hover);
+  color: var(--k-text);
+}
+
 /* Responsive */
 @media (max-width: 1020px) {
   .app-shell {

@@ -100,9 +100,9 @@ class CaptureSession:
             try:
                 Path(record_audio_path).parent.mkdir(parents=True, exist_ok=True)
                 wf = wave.open(str(record_audio_path), 'wb')
-                wf.setnchannels(2)
+                wf.setnchannels(1)
                 wf.setsampwidth(2)
-                wf.setframerate(48000)
+                wf.setframerate(RATE)
                 self.wav_file = wf
             except Exception as error:
                 self.wav_file = None
@@ -142,14 +142,16 @@ class CaptureSession:
                     break
                 if len(raw) % 4:
                     raise RuntimeError('Truncated PCM audio frame')
-                if self.wav_file is not None:
-                    try:
-                        self.wav_file.writeframesraw(raw)
-                    except Exception:
-                        pass
                 stereo = np.frombuffer(raw, dtype='<i2').reshape(-1, 2).astype(np.float32) / 32768.0
                 mono = stereo.mean(axis=1)
-                pending = np.concatenate((pending, resampler.resample_chunk(mono)))
+                resampled = resampler.resample_chunk(mono)
+                if self.wav_file is not None and len(resampled):
+                    try:
+                        pcm16 = np.clip(resampled * 32767.0, -32768, 32767).astype('<i2')
+                        self.wav_file.writeframesraw(pcm16.tobytes())
+                    except Exception:
+                        pass
+                pending = np.concatenate((pending, resampled))
                 now = time.time()
                 if now - last_level >= 0.12:
                     self.event('level', value=min(1.0, float(np.sqrt(np.mean(mono * mono))) * 5))

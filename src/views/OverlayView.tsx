@@ -86,7 +86,11 @@ export function OverlayView({ state }: { state: AppState | null }) {
             className="source-text"
             dir="auto"
             lang={subtitle?.sourceLanguage}
-            style={{ fontSize: Math.max(16, Math.round(s.fontSize * 0.68)) }}
+            style={{
+              fontSize: Math.max(16, Math.round(s.fontSize * 0.68)),
+              color: s.sourceColor || '#dbe3ee',
+              WebkitLineClamp: s.maxLines || 2,
+            }}
           >
             {subtitle?.japanese || `${sourceLabel(state)}原文将在这里显示`}
           </p>
@@ -94,7 +98,11 @@ export function OverlayView({ state }: { state: AppState | null }) {
         <p
           dir="auto"
           lang={subtitle?.targetLanguage || state.languages.target}
-          style={{ fontSize: s.fontSize }}
+          style={{
+            fontSize: s.fontSize,
+            color: s.targetColor || '#f8fafc',
+            WebkitLineClamp: s.maxLines || 2,
+          }}
         >
           {subtitle
             ? subtitle.chinese || (subtitle.error ? '翻译暂不可用' : '正在翻译…')

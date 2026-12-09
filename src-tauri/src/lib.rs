@@ -13,18 +13,21 @@ pub mod updates;
 pub mod worker_client;
 
 use crate::config::{
-    is_local_url, model_directory, parse_config, parse_languages, read_config, save_json, Config,
-    INDEX_MODEL, LOCAL_OLLAMA_URL,
+    is_local_url, model_directory, parse_config, parse_languages, read_config, sanitize_glossary,
+    save_json, Config, INDEX_MODEL, LOCAL_OLLAMA_URL,
 };
 use crate::local_setup::{default_local_configuration, initial_local_setup, LocalSetupManager};
 use crate::model_files::model_prepared;
 use crate::ollama::check_ollama;
 use crate::pipeline::{percentile, TranslationQueue};
-use crate::recordings::{list_recordings as scan_recordings, ActiveRecorder};
+use crate::recordings::{
+    delete_recording as remove_recording_dir, export_recording_srt as write_recording_srt,
+    list_recordings as scan_recordings, read_recording_audio_bytes, ActiveRecorder,
+};
 use crate::secrets::SecretStore;
 use crate::subtitles::{receive_transcript, receive_translation};
 use crate::types::{
-    AppState, AudioApp, Bounds, DownloadState, Languages, Metrics, OverlayRegion,
+    AppState, AudioApp, Bounds, DownloadState, GlossaryTerm, Languages, Metrics, OverlayRegion,
     RecordingSessionRecord, ServiceState, ServiceUpdate, Settings, SettingsPatch, SetupProgress,
     Transcript, UpdateState,
 };
@@ -65,7 +68,37 @@ fn get_cursor_pos() -> Option<(i32, i32)> {
 fn system_is_dark() -> bool {
     #[cfg(windows)]
     {
-        // Default to dark unless explicitly light; frontend also honors user selection.
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::System::Registry::{
+            RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
+        };
+        let subkey: Vec<u16> = OsStr::new(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        )
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+        let value: Vec<u16> = OsStr::new("AppsUseLightTheme")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut data: u32 = 0;
+        let mut size: u32 = std::mem::size_of::<u32>() as u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                &mut data as *mut u32 as *mut core::ffi::c_void,
+                &mut size,
+            )
+        };
+        if status == 0 {
+            return data == 0;
+        }
         true
     }
     #[cfg(not(windows))]
@@ -158,6 +191,7 @@ impl SharedBackend {
         st.ollama_url = cfg.ollama.base_url.clone();
         st.ollama_model = cfg.ollama.model.clone();
         st.languages = cfg.languages.clone();
+        st.glossary = cfg.glossary.clone();
         st.service = ServiceState {
             provider: cfg.translation.provider.clone(),
             ollama: cfg.ollama.clone(),
@@ -912,6 +946,27 @@ async fn update_settings(
             }
             st.settings.auto_record = auto_rec;
         }
+        if let Some(locked) = patch.locked {
+            st.settings.locked = locked;
+            if locked {
+                st.settings.edit_mode = false;
+            }
+        }
+        if let Some(ref c) = patch.source_color {
+            if c.starts_with('#') && (c.len() == 4 || c.len() == 7) {
+                st.settings.source_color = c.clone();
+            }
+        }
+        if let Some(ref c) = patch.target_color {
+            if c.starts_with('#') && (c.len() == 4 || c.len() == 7) {
+                st.settings.target_color = c.clone();
+            }
+        }
+        if let Some(ml) = patch.max_lines {
+            if ml.is_finite() {
+                st.settings.max_lines = ml.round().clamp(1.0, 3.0) as u32;
+            }
+        }
         if let Some(fs) = patch.font_size {
             if !fs.is_finite() {
                 return Err("字幕设置必须是有效数值".into());
@@ -1310,6 +1365,49 @@ fn list_recordings(backend: State<'_, Arc<SharedBackend>>) -> Vec<RecordingSessi
 }
 
 #[tauri::command]
+fn delete_recording(backend: State<'_, Arc<SharedBackend>>, id: String) -> Result<(), String> {
+    let active = backend.state.lock().unwrap().current_recording_path.clone();
+    if let Some(ref cur) = active {
+        if cur.ends_with(&id) {
+            return Err("无法删除正在录制的当前会话，请先暂停监听".into());
+        }
+    }
+    remove_recording_dir(&backend.recordings_dir, &id)
+}
+
+#[tauri::command]
+fn export_recording_srt(
+    backend: State<'_, Arc<SharedBackend>>,
+    id: String,
+) -> Result<String, String> {
+    write_recording_srt(&backend.recordings_dir, &id)
+}
+
+#[tauri::command]
+fn read_recording_audio(
+    backend: State<'_, Arc<SharedBackend>>,
+    id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let bytes = read_recording_audio_bytes(&backend.recordings_dir, &id)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn save_glossary(
+    backend: State<'_, Arc<SharedBackend>>,
+    glossary: Vec<GlossaryTerm>,
+) -> Result<(), String> {
+    let clean = sanitize_glossary(glossary)?;
+    let mut latest = read_config(&backend.config_path)?;
+    latest.glossary = clean;
+    save_json(&backend.config_path, &latest)?;
+    *backend.config.lock().unwrap() = latest;
+    backend.update_config_state();
+    backend.broadcast();
+    Ok(())
+}
+
+#[tauri::command]
 fn open_recording_path(
     app: AppHandle,
     backend: State<'_, Arc<SharedBackend>>,
@@ -1456,6 +1554,7 @@ pub fn run() {
                     has_key: false,
                     local: true,
                 },
+                glossary: cfg.glossary.clone(),
                 resolved_theme,
                 metrics: Metrics::default(),
             };
@@ -1591,10 +1690,11 @@ pub fn run() {
             // System Tray
             let open_item = MenuItemBuilder::with_id("open", "打开主界面").build(app)?;
             let toggle_vis_item = MenuItemBuilder::with_id("toggle_vis", "显示 / 隐藏桌面字幕").build(app)?;
+            let toggle_lock_item = MenuItemBuilder::with_id("toggle_lock", "锁定 / 解锁字幕位置").build(app)?;
             let reset_item = MenuItemBuilder::with_id("reset", "重置字幕位置").build(app)?;
             let quit_item = MenuItemBuilder::with_id("quit", "退出 随译 LiveSub").build(app)?;
             let tray_menu = MenuBuilder::new(app)
-                .items(&[&open_item, &toggle_vis_item, &reset_item, &quit_item])
+                .items(&[&open_item, &toggle_vis_item, &toggle_lock_item, &reset_item, &quit_item])
                 .build()?;
 
             let tray_builder = TrayIconBuilder::new()
@@ -1616,6 +1716,17 @@ pub fn run() {
                             }
                             b.persist_settings();
                             b.apply_overlay(false);
+                            b.broadcast();
+                        }
+                        "toggle_lock" => {
+                            {
+                                let mut st = b.state.lock().unwrap();
+                                st.settings.locked = !st.settings.locked;
+                                if st.settings.locked {
+                                    st.settings.edit_mode = false;
+                                }
+                            }
+                            b.persist_settings();
                             b.broadcast();
                         }
                         "reset" => {
@@ -1699,8 +1810,11 @@ pub fn run() {
                         if !overlay.is_visible().unwrap_or(false) {
                             continue;
                         }
+                        let is_locked = b_hit.state.lock().unwrap().settings.locked;
                         let is_dragging = b_hit.drag.lock().unwrap().is_some();
-                        let interactive = if is_dragging {
+                        let interactive = if is_locked {
+                            false
+                        } else if is_dragging {
                             true
                         } else if let (Some((cx, cy)), Ok(pos)) = (get_cursor_pos(), overlay.outer_position()) {
                             let scale = overlay.scale_factor().unwrap_or(1.0);
@@ -1721,10 +1835,14 @@ pub fn run() {
                 }
             });
 
-            // Initial background detection of local Ollama + Index setup
+            // Initial background detection of local Ollama + Index setup & auto-check when model is ready
             let b_init = Arc::clone(&backend);
             tauri::async_runtime::spawn(async move {
-                b_init.local_setup.detect(cfg).await;
+                b_init.local_setup.detect(cfg.clone()).await;
+                let mpath = model_directory(&b_init.config_path, &cfg);
+                if model_prepared(&mpath) {
+                    let _ = b_init.check_configuration().await;
+                }
             });
 
             Ok(())
@@ -1750,7 +1868,11 @@ pub fn run() {
             prepare_local_setup,
             cancel_local_setup,
             list_recordings,
+            delete_recording,
+            export_recording_srt,
+            read_recording_audio,
             open_recording_path,
+            save_glossary,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LiveSub Tauri application");

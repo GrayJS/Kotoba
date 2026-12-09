@@ -4,6 +4,7 @@ import type {
   AppState,
   AudioApp,
   Bridge,
+  GlossaryTerm,
   Languages,
   RecordingSessionRecord,
   ServiceUpdate,
@@ -32,6 +33,10 @@ export const api: Bridge = {
   cancelLocalSetup: () => invoke<void>('cancel_local_setup'),
   listRecordings: () => invoke<RecordingSessionRecord[]>('list_recordings'),
   openRecordingPath: path => invoke<void>('open_recording_path', { path: path ?? null }),
+  deleteRecording: id => invoke<void>('delete_recording', { id }),
+  exportRecordingSrt: id => invoke<string>('export_recording_srt', { id }),
+  readRecordingAudio: id => invoke<ArrayBuffer>('read_recording_audio', { id }),
+  saveGlossary: (glossary: GlossaryTerm[]) => invoke<void>('save_glossary', { glossary }),
   onState: callback => {
     let active = true;
     let unlisten: (() => void) | null = null;

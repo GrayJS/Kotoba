@@ -113,6 +113,8 @@ export function ModelsView({
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [termSrc, setTermSrc] = useState('');
+  const [termTgt, setTermTgt] = useState('');
 
   const busy = state.setup.busy || state.download.busy || state.localSetup.busy;
   const provider = draft.provider;
@@ -424,6 +426,85 @@ export function ModelsView({
               </form>
             </div>
           </details>
+        </div>
+      </section>
+
+      {/* Step 3: Custom Glossary */}
+      <section className="k-card k-card-padded">
+        <div className="step-card-head">
+          <div className="step-card-title-group">
+            <span className="step-num-badge mono">03</span>
+            <div>
+              <h2 className="k-card-title">自定义术语与人名词典</h2>
+              <p className="k-card-sub">
+                专有名词、角色名或行业术语会自动注入翻译提示词，减少翻错（当前 {state.glossary.length} 条）
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="step-card-body">
+          <form
+            className="glossary-add-row"
+            onSubmit={e => {
+              e.preventDefault();
+              const s = termSrc.trim();
+              const t = termTgt.trim();
+              if (!s || !t) return;
+              const next = [...state.glossary.filter(g => g.source !== s), { source: s, target: t }];
+              void run(async () => {
+                await api.saveGlossary(next);
+                setTermSrc('');
+                setTermTgt('');
+              });
+            }}
+          >
+            <input
+              type="text"
+              className="k-input"
+              aria-label="原文词条"
+              placeholder="原文词条（如：シド / Tauri）"
+              value={termSrc}
+              onChange={e => setTermSrc(e.target.value)}
+            />
+            <span className="lang-pill-arrow">
+              <Icon name="arrow" size={14} />
+            </span>
+            <input
+              type="text"
+              className="k-input"
+              aria-label="固定译法"
+              placeholder="固定译法（如：希德 / Tauri）"
+              value={termTgt}
+              onChange={e => setTermTgt(e.target.value)}
+            />
+            <button type="submit" className="btn-primary" disabled={!termSrc.trim() || !termTgt.trim()}>
+              添加词条
+            </button>
+          </form>
+
+          {state.glossary.length > 0 && (
+            <div className="glossary-chips">
+              {state.glossary.map(item => (
+                <span key={item.source} className="glossary-chip">
+                  <span>{item.source}</span>
+                  <span style={{ color: 'var(--k-text-muted)' }}>→</span>
+                  <b>{item.target}</b>
+                  <button
+                    type="button"
+                    aria-label={`删除术语 ${item.source}`}
+                    onClick={() =>
+                      void run(() =>
+                        api.saveGlossary(state.glossary.filter(g => g.source !== item.source)),
+                      )
+                    }
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>

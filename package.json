@@ -1,6 +1,6 @@
 {
   "name": "livesub",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "随译 LiveSub — 本地实时多语言双语字幕（Tauri 2）",
